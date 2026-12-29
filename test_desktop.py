@@ -1,0 +1,135 @@
+"""Exercise the desktop UI with temporary notes and a simulated clipboard."""
+import runpy
+import tempfile
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import clipboard
+from store import Store
+
+App = runpy.run_path(str(Path(__file__).with_name("copynotes.pyw")))["App"]
+
+
+class DesktopTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = Store(Path(temp.name))
+        self.addCleanup(self.store.db.close)
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        self.seq = self.enterContext(patch.object(clipboard, "sequence", return_value=10))
+        self.write = self.enterContext(patch.object(clipboard, "write"))
+        self.app = App(self.root, self.store)
+
+    def test_filters_and_search(self):
+        a = self.app
+        key = self.store.add(clipboard.Clip("https://example.org"))
+        self.store.add(clipboard.Clip("Another note"))
+        a.switch("link")
+        self.assertEqual(list(a.rows), [key])
+        a.pin()
+        a.switch("pin")
+        self.assertEqual(a.active, key)
+        a.search.set("missing")
+        self.assertIsNone(a.active)
+        a.switch("today")
+        self.assertEqual(len(a.rows), 2)
+        a.search.set("ANOTHER")
+        self.assertEqual(len(a.rows), 1)
+
+    def test_edited_copy_preserves_source(self):
+        a = self.app
+        key = self.store.add(clipboard.Clip("Original", b"<b>Original</b>"))
+        a.refresh()
+        a.editor(True)
+        dialog = next(w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel))
+        field = next(w for w in dialog.winfo_children() if isinstance(w, tk.Text))
+        field.insert("end", " edited")
+        dialog.update()
+        dialog.event_generate("<Control-s>")
+        self.assertEqual(self.store.get(a.active).text, "Original edited")
+        self.assertEqual(self.store.get(key).html, b"<b>Original</b>")
+        self.write.assert_not_called()
+
+    def test_toggle_tracks_clipboard_and_respects_pause(self):
+        a = self.app
+        rich = clipboard.Clip("One", b"<b>One</b>")
+        self.seq.return_value = 11
+        with patch.object(clipboard, "read", return_value=rich):
+            a.check_clipboard()
+        self.write.assert_called_once_with(a.hwnd, rich, False)
+        other = self.store.add(clipboard.Clip("Two"))
+        a.refresh(select=other)
+        a.change_mode(1)
+        self.write.assert_called_with(a.hwnd, rich, True)
+        a.change_pause()
+        self.seq.return_value = 12
+        a.check_clipboard()
+        a.change_mode(0)
+        self.assertEqual(self.write.call_count, 2)
+
+    def test_picker_search_navigation_and_format_override(self):
+        import quickpaste
+        self.store.add(clipboard.Clip("First item", b"<b>First item</b>"))
+        self.store.add(clipboard.Clip("Second item"))
+        self.store.add(clipboard.Clip("Other"))
+        with patch.object(quickpaste.user, "GetForegroundWindow", return_value=123), \
+             patch.object(quickpaste.user, "SetForegroundWindow"), \
+             patch.object(quickpaste, "handle", return_value=123):
+            self.app.open_picker(123)
+            picker = self.app.picker
+            picker.query.set("ITEM")
+            self.assertEqual(len(picker.ids), 2)
+            picker.move(1)
+            picker.toggle()
+            picker.choose()
+            self.assertEqual(self.write.call_args.args[1].text, "First item")
+            self.assertTrue(self.write.call_args.args[2])
+            self.assertFalse(self.app.formatting.get())
+            self.assertIsNone(self.app.picker)
+
+    def test_picker_skips_delivery_after_focus_or_clipboard_change(self):
+        import quickpaste
+        with patch.object(quickpaste.user, "GetForegroundWindow", return_value=123), \
+             patch.object(quickpaste.user, "SetForegroundWindow"), \
+             patch.object(quickpaste, "paste") as paste:
+            self.app.open_picker(123)
+            picker = self.app.picker
+            picker.cancel()
+            self.write.assert_not_called()
+            picker.deliver(9, 0)
+            picker.target = 456
+            picker.deliver(10, 0)
+            paste.assert_not_called()
+
+    def test_minimised_copy_is_saved_and_shown_on_restore(self):
+        a = self.app
+        self.seq.return_value = 11
+        with patch.object(clipboard, "read", return_value=clipboard.Clip("Later")), \
+             patch.object(self.root, "state", return_value="iconic"):
+            a.check_clipboard()
+        self.assertEqual(self.store.list()[0][1], "Later")
+        self.assertEqual(a.rows, {})
+        a.restored(type("Event", (), {"widget": self.root}))
+        self.assertEqual(len(a.rows), 1)
+
+    def test_notes_file_updates_are_grouped(self):
+        for i in range(5):
+            self.store.add(clipboard.Clip(f"Item {i}"))
+        self.assertNotIn("Item", self.store.notes_file.read_text("utf-8"))
+        self.app.export()
+        self.assertEqual(self.store.notes_file.read_text("utf-8").count("Item"), 5)
+
+    def test_busy_clipboard_is_retried(self):
+        self.seq.return_value = 11
+        with patch.object(self.root, "after") as schedule, patch.object(clipboard, "read", side_effect=clipboard.ClipboardBusy):
+            self.app.handle_copy(1)
+        schedule.assert_called_once_with(100, self.app.handle_copy, 0)
+        self.assertTrue(self.app.check_pending)
+        with patch.object(clipboard, "read", return_value=clipboard.Clip("Saved")):
+            self.app.handle_copy(0)
+        self.assertEqual(self.store.list()[0][1], "Saved")
