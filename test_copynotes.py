@@ -1,5 +1,6 @@
 """Run with: python -m unittest   (does not touch your clipboard or saved clips)"""
 from datetime import datetime, timedelta
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,35 @@ class StoreTests(unittest.TestCase):
 
     def notes(self):
         return self.store.notes_file.read_text(encoding="utf-8")
+
+    def test_pre_retention_database_in_a_path_with_spaces(self):
+        # Schema from the original release, before expiry settings existed.
+        folder = self.store.notes_file.parent / "old profile"
+        folder.mkdir()
+        db = sqlite3.connect(folder / "clips.db")
+        try:
+            db.executescript("""
+                CREATE TABLE clips (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    text TEXT NOT NULL UNIQUE, html BLOB, rtf BLOB,
+                    copied_at TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+                INSERT INTO settings VALUES ('hotkey', '0');
+                INSERT INTO clips VALUES (4, 'pinned', X'4142', NULL, '2001-01-01T08:30:00', 1);
+                INSERT INTO clips VALUES (7, 'older', NULL, X'4344', '2001-01-02T08:30:00', 0);
+            """)
+        finally:
+            db.close()
+        for _ in range(2):
+            upgraded = Store(folder)
+            try:
+                self.assertEqual(upgraded.days, 0)
+                self.assertEqual(upgraded.get_setting("hotkey", "1"), "0")
+                self.assertEqual(upgraded.get(4).html, b"AB")
+                self.assertEqual(upgraded.get(7).rtf, b"CD")
+                self.assertEqual([row[0] for row in upgraded.list()], [4, 7])
+                self.assertIn("older", upgraded.notes_file.read_text())
+            finally:
+                upgraded.db.close()
 
     def test_expiry_on_save_and_restart_protects_pins_and_export(self):
         now = datetime(2026, 1, 1)

@@ -25,6 +25,74 @@ class DesktopTests(unittest.TestCase):
         self.write = self.enterContext(patch.object(clipboard, "write"))
         self.app = App(self.root, self.store)
 
+    def test_clear_retries_locked_deletion_immediately_and_keeps_pins(self):
+        store, app = self.store, self.app
+        store.toggle_pin(store.add(clipboard.Clip("pinned")))
+        store.add(clipboard.Clip("temporary"))
+        key = store.add(clipboard.Clip("deleted"))
+        app.refresh(select=key)
+        app.export()
+        with patch("store.os.replace", side_effect=PermissionError):
+            app.delete()
+        self.assertIsNone(store.get(key))
+        self.assertTrue(app.export_warning.winfo_manager())
+        timer = app.export_timer
+        self.assertIsNotNone(timer)
+        with patch("tkinter.messagebox.askyesno", return_value=True):
+            app.clear()
+        self.assertNotIn(timer, self.root.tk.call("after", "info"))
+        self.assertIsNone(app.export_timer)
+        self.assertFalse(app.export_warning.winfo_manager())
+        text = store.notes_file.read_text()
+        self.assertIn("pinned", text)
+        self.assertNotIn("temporary", text)
+        self.assertNotIn("deleted", text)
+
+    def test_restart_recovers_from_windows_file_lock(self):
+        store = self.store
+        store.add(clipboard.Clip("removed"))
+        self.app.export()
+        with store.notes_file.open("rb") as locked:
+            store.clear_unpinned()
+            self.assertFalse(self.app.export(closing=True))
+            self.assertIsNone(self.app.export_timer)
+            self.assertIn(b"removed", locked.read())
+            reopened = Store(store.notes_file.parent)
+            self.addCleanup(reopened.db.close)
+            self.assertTrue(reopened.dirty)
+            root = tk.Toplevel(self.root)
+            root.withdraw()
+            restarted = App(root, reopened)
+            self.assertIsNotNone(restarted.export_timer)
+        self.assertTrue(restarted.export())
+        self.assertIsNone(restarted.export_timer)
+        self.assertEqual(store.notes_file.read_bytes(), b"")
+
+    def test_export_recovers_after_lock_without_another_copy(self):
+        store, app = self.store, self.app
+        store.add(clipboard.Clip("expired"))
+        store.toggle_pin(store.add(clipboard.Clip("kept")))
+        store.db.execute("UPDATE clips SET copied_at = '2000-01-01T00:00:00.000000'")
+        app.export()
+        with patch("store.os.replace", side_effect=PermissionError), patch("os.startfile") as launch:
+            store.set_retention(1)
+            app.open_notes()
+            launch.assert_not_called()
+            self.assertIn("expired", store.notes_file.read_text())
+            self.assertFalse(store.notes_file.with_suffix(".tmp").exists())
+            self.assertEqual(app.export_warning.winfo_manager(), "pack")
+            for _ in range(7):
+                previous = app.export_timer
+                app.export()
+                self.assertNotIn(previous, self.root.tk.call("after", "info"))
+            self.assertEqual(app.retry_ms, 60000)
+            callback = self.root.tk.call("after", "info", app.export_timer)[0]
+        self.root.tk.call(callback)
+        self.assertIsNone(app.export_timer)
+        self.assertFalse(app.export_warning.winfo_manager())
+        self.assertNotIn("expired", store.notes_file.read_text())
+        self.assertIn("kept", store.notes_file.read_text())
+
     def test_expiry_requires_confirmation_and_refreshes_hidden_clips(self):
         key = self.store.add(clipboard.Clip("old clip"))
         self.store.db.execute("UPDATE clips SET copied_at = '2000-01-01T00:00:00.000000'")
@@ -178,3 +246,27 @@ class DesktopTests(unittest.TestCase):
         with patch.object(clipboard, "read", return_value=clipboard.Clip("Saved")):
             self.app.handle_copy(0)
         self.assertEqual(self.store.list()[0][1], "Saved")
+
+    def test_export_warning_stays_visible_across_pause_and_status_updates(self):
+        store, app = self.store, self.app
+        store.add(clipboard.Clip("keep"))
+        app.export()
+        store.add(clipboard.Clip("pending"))
+        with patch("store.os.replace", side_effect=PermissionError):
+            self.assertFalse(app.export())
+        self.assertEqual(app.export_warning.winfo_manager(), "pack")
+        app.status.set("Copied.")
+        app.shortcut = Mock(watching=True)
+        app.shortcut.enable.return_value = True
+        app.set_shortcut()
+        app.change_pause()
+        self.assertIn("paused", app.capture_status.get().lower())
+        self.assertEqual(app.export_warning.winfo_manager(), "pack")
+        self.assertIsNotNone(app.export_timer)
+        # Normal status updates must not dismiss the stale-export warning.
+        app.status.set("Ready.")
+        self.assertEqual(app.export_warning.winfo_manager(), "pack")
+        # Once the lock clears, a manual retry removes the warning and timer.
+        self.assertTrue(app.export())
+        self.assertFalse(app.export_warning.winfo_manager())
+        self.assertIsNone(app.export_timer)

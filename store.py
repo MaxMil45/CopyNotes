@@ -143,5 +143,9 @@ class Store:
                                f"--- {when}{'  [pinned]' if pinned else ''} ---\n{body}\n")
             os.replace(temp, self.notes_file)
             self.dirty = False
-        except PermissionError:
-            pass  # notes.txt is locked by another program; the next change catches up
+        except OSError:
+            # Keep dirty set so the next attempt reads the latest database state.
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass  # The directory itself may be unavailable.

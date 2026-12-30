@@ -69,8 +69,10 @@ when you confirm, at startup and on each save. No cleanup runs while idle.
 
 Pin anything you want to keep. Unpinning restores the original age, so the
 next check may remove the clip. Expiry updates the database and the text
-export. If another app locks the export, it may keep old text until a later
-update succeeds. Expiry does not clear the Windows clipboard.
+export. If the export fails, a warning stays visible because the file may
+still contain deleted clips. Close any app locking it and choose **Retry now**, or
+wait for automatic retries (every 3 to 60 seconds while CopyNotes is running).
+The next launch also rebuilds the file. Expiry does not clear the Windows clipboard.
 
 ## Your files
 
@@ -94,7 +96,8 @@ copies are still saved, but nothing is drawn until you open the window.
 
 - **Refresh the [earlier main window preview](CopyNotes-preview.png)** with sample clips and the current shortcut checkbox. Keep real clipboard data out of screenshots.
 
+Scores and remaining work are in the [readiness review](docs/READINESS_REVIEW.md).
+
 ## Tests
 
     python -m unittest
-

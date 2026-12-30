@@ -218,6 +218,9 @@ class App:
         self.refresh()
         root.bind("<Map>", self.restored, add="+")
         store.on_change = self.schedule_export
+        self.retry_ms = EXPORT_MS
+        if store.dirty:
+            self.export()
 
     def _build(self):
         root = self.root
@@ -349,6 +352,10 @@ class App:
         label(right, textvariable=self.capture_status, color=MUTED, size=9, anchor="w").pack(
             side="bottom", fill="x", pady=(4, 0))
         label(right, textvariable=self.status, color=GREEN, size=9, anchor="w").pack(side="bottom", fill="x")
+        self.export_warning = tk.Frame(right, bg=WHITE)
+        button(self.export_warning, "Retry now", self.export, bg=BG).pack(side="right")
+        label(self.export_warning, "notes.txt may contain deleted clips.",
+              size=9, color="#ad4646").pack(side="left")
         self.preview = tk.Text(right, wrap="word", bg=WHITE, fg=INK, relief="flat",
                                spacing2=4, spacing3=5, font=font(12), state="disabled",
                                width=1, height=1, selectbackground=MINT, selectforeground=INK)
@@ -549,7 +556,7 @@ class App:
 
     def close(self):
         self.shortcut.close()
-        self.export()
+        self.export(closing=True)
         self.root.destroy()
 
     def open_picker(self, target):
@@ -583,15 +590,24 @@ class App:
         if not self.export_timer:
             self.export_timer = self.root.after(EXPORT_MS, self.export)
 
-    def export(self):
+    def export(self, *, closing=False):
         if self.export_timer:
             self.root.after_cancel(self.export_timer)
             self.export_timer = None
         self.store.export()
+        if not self.store.dirty:
+            self.export_warning.pack_forget()
+            self.retry_ms = EXPORT_MS
+            return True
+        if not closing:
+            self.export_warning.pack(before=self.preview, side="bottom", fill="x")
+            self.export_timer = self.root.after(self.retry_ms, self.export)
+            self.retry_ms = min(self.retry_ms * 2, 60_000)
+        return False
 
     def open_notes(self):
-        self.export()
-        os.startfile(self.store.notes_file)
+        if self.export():
+            os.startfile(self.store.notes_file)
 
     def restored(self, event):
         """Catch up on copies made while the window was minimised."""
@@ -751,6 +767,7 @@ class App:
     def delete(self):
         if self.active:
             self.store.delete(self.active)
+            self.export()
             self.refresh()
             self.status.set("Deleted.")
 
@@ -776,6 +793,7 @@ class App:
         if messagebox.askyesno("Clear unpinned", "Delete all unpinned clips across every view?\n"
                                "This cannot be undone."):
             self.store.clear_unpinned()
+            self.export()
             self.refresh()
             self.status.set("Cleared.")
 
