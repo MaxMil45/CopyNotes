@@ -56,6 +56,18 @@ Excel paste as values without formulas. Use **With formatting** or **Pause savin
 - **Pin** keeps a clip at the top and safe from **Clear unpinned**.
 - **Pause saving** stops the app recording or changing copies.
 
+## Limit clipboard history
+
+**Keep unpinned for** defaults to **Forever**. Choose 1, 7 or 30 days and
+confirm to permanently remove older unpinned clips across all views, including
+notes you wrote. CopyNotes checks the time since each clip was last saved
+when you confirm, at startup and on each save. No cleanup runs while idle.
+
+Pin anything you want to keep. Unpinning restores the original age, so the
+next check may remove the clip. Expiry updates the database and the text
+export. If another app locks the export, it may keep old text until a later
+update succeeds. Expiry does not clear the Windows clipboard.
+
 ## Your files
 
 Everything stays on this computer, in the `data` folder:
@@ -76,9 +88,8 @@ copies are still saved, but nothing is drawn until you open the window.
 
 ## Roadmap
 
-1. **Limit saved history.** Offer opt-in expiry after 1, 7 or 30 days. Preserve pins and the current default. Test expiry at startup and on save with a fixed clock, including the plain-text export.
-2. **Make capture status easy to check.** Show whether saving is paused and whether the shortcut registered. Test startup with the shortcut already in use, then release it and retry without restarting.
-3. **Refresh the [earlier main window preview](CopyNotes-preview.png)** with sample clips and the current shortcut checkbox. Keep real clipboard data out of screenshots.
+1. **Make capture status easy to check.** Show whether saving is paused and whether the shortcut registered. Test startup with the shortcut already in use, then release it and retry without restarting.
+2. **Refresh the [earlier main window preview](CopyNotes-preview.png)** with sample clips and the current shortcut checkbox. Keep real clipboard data out of screenshots.
 
 ## Tests
 

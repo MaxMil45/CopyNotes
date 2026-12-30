@@ -1,14 +1,17 @@
 """Saves clips to clips.db and keeps a plain, Notepad-friendly notes.txt beside it."""
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from clipboard import Clip
 
 
 class Store:
-    def __init__(self, folder: Path):
+    RETENTION = {0: "Forever", 1: "1 day", 7: "7 days", 30: "30 days"}
+
+    def __init__(self, folder: Path, *, clock=datetime.now):
+        self.clock = clock
         folder.mkdir(parents=True, exist_ok=True)
         self.notes_file = folder / "notes.txt"
         self.on_change = None  # set by the app to delay notes.txt updates
@@ -28,13 +31,38 @@ class Store:
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
             """
         )
+        saved = self.get_setting("retention_days", "0")
+        self.days = next((d for d in self.RETENTION if str(d) == saved), 0)
+        with self.db:
+            self._expire(self.days, self.clock())
         self.changed()
+
+    def _expire(self, days, now):
+        if not days:
+            return 0
+        cutoff = (now - timedelta(days=days)).isoformat(timespec="microseconds")
+        return self.db.execute(
+            "DELETE FROM clips WHERE pinned = 0 AND copied_at <= ?", (cutoff,)
+        ).rowcount
+
+    def set_retention(self, days: int) -> int:
+        if days not in self.RETENTION:
+            raise ValueError("Unknown retention period")
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('retention_days', ?)",
+                            (str(days),))
+            removed = self._expire(days, self.clock())
+        self.days = days
+        if removed:
+            self.changed()
+        return removed
 
     def add(self, clip: Clip) -> int:
         """Save a clip. Copying the same text again moves it back to the top."""
         text = clip.text.encode("utf-8", "replace").decode("utf-8")
-        now = datetime.now().isoformat(timespec="microseconds")
+        now = self.clock()
         with self.db:
+            self._expire(self.days, now)
             row = self.db.execute(
                 """
                 INSERT INTO clips (text, html, rtf, copied_at) VALUES (?, ?, ?, ?)
@@ -46,7 +74,7 @@ class Store:
                                THEN rtf ELSE excluded.rtf END
                 RETURNING id
                 """,
-                (text, clip.html, clip.rtf, now),
+                (text, clip.html, clip.rtf, now.isoformat(timespec="microseconds")),
             ).fetchone()
         self.changed()
         return row[0]

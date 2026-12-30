@@ -25,6 +25,22 @@ class DesktopTests(unittest.TestCase):
         self.write = self.enterContext(patch.object(clipboard, "write"))
         self.app = App(self.root, self.store)
 
+    def test_expiry_requires_confirmation_and_refreshes_hidden_clips(self):
+        key = self.store.add(clipboard.Clip("old clip"))
+        self.store.db.execute("UPDATE clips SET copied_at = '2000-01-01T00:00:00.000000'")
+        self.app.export()
+        self.app.search.set("no match")
+        with patch("tkinter.messagebox.askyesno", side_effect=[False, True]):
+            self.app.retention.set("1 day")
+            self.app.change_retention()
+            self.assertEqual(self.app.retention.get(), "Forever")
+            self.assertIsNotNone(self.store.get(key))
+            self.app.retention.set("1 day")
+            self.app.change_retention()
+        self.assertIsNone(self.store.get(key))
+        self.assertEqual(self.store.notes_file.read_text(), "")
+        self.assertEqual(self.store.days, 1)
+
     def test_filters_and_search(self):
         a = self.app
         key = self.store.add(clipboard.Clip("https://example.org"))

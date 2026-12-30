@@ -291,6 +291,14 @@ class App:
         self.total = label(foot, color=MUTED, size=9)
         self.total.pack(side="left", padx=8)
         button(foot, "Clear unpinned", self.clear, fg=MUTED, hover=LINE).pack(side="right")
+        retention = tk.Frame(left, bg=BG)
+        retention.pack(side="bottom", fill="x", padx=18, pady=(6, 0))
+        label(retention, "Keep unpinned for", 9, MUTED).pack(side="left")
+        self.retention = ttk.Combobox(retention, state="readonly", width=10,
+                                      values=list(Store.RETENTION.values()))
+        self.retention.set(Store.RETENTION[self.store.days])
+        self.retention.pack(side="right")
+        self.retention.bind("<<ComboboxSelected>>", self.change_retention)
         self.listbox = tk.Canvas(left, bg=BG, highlightthickness=0, takefocus=True,
                                  cursor="hand2", yscrollincrement=1)
         style = ttk.Style()
@@ -725,6 +733,24 @@ class App:
             self.store.delete(self.active)
             self.refresh()
             self.status.set("Deleted.")
+
+    def change_retention(self, event=None):
+        days = list(Store.RETENTION)[self.retention.current()]
+        if days == self.store.days:
+            return
+        if days and not messagebox.askyesno(
+                "Limit clipboard history",
+                f"Delete unpinned clips last saved at least {Store.RETENTION[days]} ago?\n\n"
+                "This applies across all views now, on startup and when saving. "
+                "Pinned clips are kept. Deletion cannot be undone.",
+                parent=self.root, default=messagebox.NO):
+            self.retention.set(Store.RETENTION[self.store.days])
+            return
+        removed = self.store.set_retention(days)
+        if removed:
+            self.export()
+            self.refresh()
+        self.status.set(f"Expired {removed} unpinned clips." if days else "Automatic expiry off.")
 
     def clear(self):
         if messagebox.askyesno("Clear unpinned", "Delete all unpinned clips across every view?\n"
