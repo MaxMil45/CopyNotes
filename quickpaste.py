@@ -79,8 +79,8 @@ class Listener:
                     # MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT
                     self.enabled = bool(user.RegisterHotKey(None, HOTKEY, 0x4006, ord("V")))
                 elif self.enabled and not msg.wParam:
-                    user.UnregisterHotKey(None, HOTKEY)
-                    self.enabled = False
+                    if user.UnregisterHotKey(None, HOTKEY):
+                        self.enabled = False
                 self.reply.set()
             else:
                 user.DispatchMessageW(c.byref(msg))

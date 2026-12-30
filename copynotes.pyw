@@ -205,6 +205,7 @@ class App:
         self.on_top = tk.BooleanVar()
         self.search = tk.StringVar()
         self.status = tk.StringVar()
+        self.capture_status = tk.StringVar()
         self.rows = {}
         self.height = round(root.winfo_fpixels("72p"))
         self.picker = None
@@ -345,6 +346,8 @@ class App:
         button(self.actions, "", self.delete, "delete", fg="#ad4646", hover="#ffecec").pack(side="right")
         self.divider = tk.Frame(right, bg=LINE, height=1)
         self.divider.pack(side="bottom", fill="x", pady=14)
+        label(right, textvariable=self.capture_status, color=MUTED, size=9, anchor="w").pack(
+            side="bottom", fill="x", pady=(4, 0))
         label(right, textvariable=self.status, color=GREEN, size=9, anchor="w").pack(side="bottom", fill="x")
         self.preview = tk.Text(right, wrap="word", bg=WHITE, fg=INK, relief="flat",
                                spacing2=4, spacing3=5, font=font(12), state="disabled",
@@ -518,15 +521,31 @@ class App:
             self.status.set("Windows refused clipboard access. Restart CopyNotes to save copies.")
         self.copied()  # anything copied while starting up
 
+    def update_capture_status(self):
+        if not self.shortcut:
+            return
+        saving = "Saving paused" if self.paused.get() else "Saving on"
+        if not self.shortcut.watching:
+            saving = "Clipboard unavailable"
+        self.capture_status.set(f"{saving}  |  Ctrl+Shift+V {self.shortcut_state}")
+
     def set_shortcut(self):
-        if self.shortcut:
-            enabled = self.shortcut.enable(self.hotkey.get())
-            if self.hotkey.get() and not enabled:
-                self.hotkey.set(False)
-                self.status.set("Ctrl+Shift+V unavailable. Check other apps and retry.")
-                return
+        if not self.shortcut:
+            return
+        requested = self.hotkey.get()
+        enabled = self.shortcut.enable(requested)
+        self.hotkey.set(enabled)
+        if requested and not enabled:
+            self.shortcut_state = "unavailable"
+            self.status.set("Ctrl+Shift+V unavailable. Check other apps and retry.")
+        elif enabled and not requested:
+            self.shortcut_state = "on"
+            self.status.set("Could not release Ctrl+Shift+V. Try again.")
+        else:
+            self.shortcut_state = "on" if enabled else "off"
             self.store.set_setting("hotkey", str(int(enabled)))
             self.status.set("Ctrl+Shift+V opens quick paste." if enabled else "Shortcut disabled.")
+        self.update_capture_status()
 
     def close(self):
         self.shortcut.close()
@@ -713,6 +732,7 @@ class App:
         self.pause_btn.icon.configure(text=ICONS["play" if paused else "pause"])
         self.pause_btn.base = "#6c432c" if paused else NAV
         self.pause_btn.paint(self.pause_btn.base)
+        self.update_capture_status()
         self.status.set("Saving paused." if paused else "Saving resumed.")
 
     def copy(self):

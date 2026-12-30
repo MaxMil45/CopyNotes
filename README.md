@@ -26,6 +26,10 @@ The format button changes only this paste. Your choice replaces the current
 clipboard contents. If the destination blocks simulated input, press Ctrl+V
 yourself. The menu uses the standard Windows paste shortcut.
 
+The status line below the preview shows whether saving is on, paused or
+unavailable. It also shows whether Windows registered Ctrl+Shift+V. Retrying
+the shortcut leaves paused saving paused.
+
 Uncheck **Ctrl+Shift+V** in the sidebar to restore other apps' use of that shortcut.
 CopyNotes remembers this preference. If the shortcut is unavailable, release it
 in the other app and check the box again. The menu is unavailable while a modal
@@ -88,8 +92,7 @@ copies are still saved, but nothing is drawn until you open the window.
 
 ## Roadmap
 
-1. **Make capture status easy to check.** Show whether saving is paused and whether the shortcut registered. Test startup with the shortcut already in use, then release it and retry without restarting.
-2. **Refresh the [earlier main window preview](CopyNotes-preview.png)** with sample clips and the current shortcut checkbox. Keep real clipboard data out of screenshots.
+- **Refresh the [earlier main window preview](CopyNotes-preview.png)** with sample clips and the current shortcut checkbox. Keep real clipboard data out of screenshots.
 
 ## Tests
 

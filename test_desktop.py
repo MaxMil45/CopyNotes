@@ -4,7 +4,7 @@ import tempfile
 import tkinter as tk
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import clipboard
 from store import Store
@@ -40,6 +40,35 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNone(self.store.get(key))
         self.assertEqual(self.store.notes_file.read_text(), "")
         self.assertEqual(self.store.days, 1)
+
+    def test_shortcut_conflict_and_retry_preserve_pause_and_preference(self):
+        app = self.app
+        self.store.set_setting("hotkey", "1")
+        app.shortcut = Mock(watching=True)
+        app.shortcut.enable.side_effect = [False, True, True, False]
+        app.set_shortcut()
+        self.assertFalse(app.hotkey.get())
+        self.assertEqual(self.store.get_setting("hotkey", ""), "1")
+        app.change_pause()
+        self.assertEqual(app.capture_status.get(), "Saving paused  |  Ctrl+Shift+V unavailable")
+        app.hotkey.set(True)
+        app.set_shortcut()
+        self.assertEqual(app.capture_status.get(), "Saving paused  |  Ctrl+Shift+V on")
+        app.hotkey.set(False)
+        app.set_shortcut()
+        self.assertTrue(app.hotkey.get())
+        self.assertEqual(self.store.get_setting("hotkey", ""), "1")
+        app.hotkey.set(False)
+        app.set_shortcut()
+        self.assertEqual(self.store.get_setting("hotkey", ""), "0")
+        self.assertEqual(app.capture_status.get(), "Saving paused  |  Ctrl+Shift+V off")
+
+    def test_clipboard_listener_failure_remains_visible(self):
+        self.app.shortcut = Mock(watching=False)
+        self.app.shortcut.enable.return_value = True
+        self.app.set_shortcut()
+        self.app.status.set("Copied.")
+        self.assertIn("Clipboard unavailable", self.app.capture_status.get())
 
     def test_filters_and_search(self):
         a = self.app
