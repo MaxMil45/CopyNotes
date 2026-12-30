@@ -31,6 +31,8 @@ CopyNotes remembers this preference. If the shortcut is unavailable, release it
 in the other app and check the box again. The menu is unavailable while a modal
 CopyNotes dialog is open.
 
+![Quick paste results with search and formatting controls](QuickPaste-preview.png)
+
 ## Paste as
 
 - **Plain text** (default): formatting is removed as you copy, so Ctrl+V pastes plain
@@ -71,6 +73,12 @@ Images and copied files are not saved.
 CopyNotes has no repeating timers. It sleeps until Windows reports a copy or the
 shortcut, so it uses about 0% CPU when idle. Keep it minimised for the lowest use:
 copies are still saved, but nothing is drawn until you open the window.
+
+## Roadmap
+
+1. **Limit saved history.** Offer opt-in expiry after 1, 7 or 30 days. Preserve pins and the current default. Test expiry at startup and on save with a fixed clock, including the plain-text export.
+2. **Make capture status easy to check.** Show whether saving is paused and whether the shortcut registered. Test startup with the shortcut already in use, then release it and retry without restarting.
+3. **Refresh the [earlier main window preview](CopyNotes-preview.png)** with sample clips and the current shortcut checkbox. Keep real clipboard data out of screenshots.
 
 ## Tests
 
